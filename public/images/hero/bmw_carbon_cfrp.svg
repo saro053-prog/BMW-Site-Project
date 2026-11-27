@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="100%" height="100%">
+  <defs>
+    <!-- Carbon Fiber Twill Weave Pattern -->
+    <pattern id="carbon-twill" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#0d0e12" />
+      <!-- Horizontal / Diagonal Weave blocks -->
+      <polygon points="0,0 8,0 8,8 0,8" fill="#181a22" />
+      <polygon points="8,8 16,8 16,16 8,16" fill="#181a22" />
+      <polygon points="0,8 8,8 0,16" fill="#222530" />
+      <polygon points="8,0 16,0 8,8" fill="#222530" />
+      <polygon points="8,0 16,8 8,8" fill="#2a2e3d" />
+      <polygon points="0,8 8,16 0,16" fill="#2a2e3d" />
+      <!-- Subtle Highlights -->
+      <line x1="0" y1="0" x2="8" y2="8" stroke="#383e52" stroke-width="0.8" opacity="0.6" />
+      <line x1="8" y1="8" x2="16" y2="16" stroke="#383e52" stroke-width="0.8" opacity="0.6" />
+      <line x1="8" y1="0" x2="0" y2="8" stroke="#12141a" stroke-width="0.8" opacity="0.8" />
+      <line x1="16" y1="8" x2="8" y2="16" stroke="#12141a" stroke-width="0.8" opacity="0.8" />
+    </pattern>
+
+    <!-- Glossy diagonal sheen reflection -->
+    <linearGradient id="gloss-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.7" />
+      <stop offset="35%" stop-color="#1e293b" stop-opacity="0.3" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.25" />
+      <stop offset="65%" stop-color="#1e293b" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.85" />
+    </linearGradient>
+
+    <!-- BMW M Tricolor Gradient Strip -->
+    <linearGradient id="m-glow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0066b1" />
+      <stop offset="50%" stop-color="#418ec2" />
+      <stop offset="100%" stop-color="#e21a22" />
+    </linearGradient>
+
+    <!-- Blueprint Glow Filter -->
+    <filter id="cyan-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Base Background -->
+  <rect width="800" height="600" fill="#07080a" />
+
+  <!-- 3D Carbon Weave Layer -->
+  <rect width="800" height="600" fill="url(#carbon-twill)" />
+
+  <!-- Glossy Automotive Clear-Coat Sheen -->
+  <rect width="800" height="600" fill="url(#gloss-sheen)" />
+
+  <!-- Engineering Grid & Blueprint Overlay -->
+  <g opacity="0.3" stroke="#38bdf8" stroke-width="0.5">
+    <!-- Grid Lines -->
+    <line x1="80" y1="0" x2="80" y2="600" stroke-dasharray="4 4" />
+    <line x1="240" y1="0" x2="240" y2="600" stroke-dasharray="4 4" />
+    <line x1="400" y1="0" x2="400" y2="600" />
+    <line x1="560" y1="0" x2="560" y2="600" stroke-dasharray="4 4" />
+    <line x1="720" y1="0" x2="720" y2="600" stroke-dasharray="4 4" />
+    <line x1="0" y1="150" x2="800" y2="150" stroke-dasharray="4 4" />
+    <line x1="0" y1="300" x2="800" y2="300" />
+    <line x1="0" y1="450" x2="800" y2="450" stroke-dasharray="4 4" />
+  </g>
+
+  <!-- CFRP Chassis Monocoque Structure (Stylized Blueprint Geometry) -->
+  <g transform="translate(140, 100)" filter="url(#cyan-glow)">
+    <!-- Monocoque Silhouette -->
+    <path d="M 60 220 L 140 120 L 380 120 L 460 220 L 500 240 L 480 270 L 40 270 L 20 240 Z" 
+          fill="none" stroke="#38bdf8" stroke-width="2.5" opacity="0.85" />
+    
+    <!-- Roof Arc & Reinforcing Ribs -->
+    <path d="M 140 120 Q 260 80 380 120" fill="none" stroke="#0ea5e9" stroke-width="3" stroke-dasharray="6 3" />
+    <path d="M 190 105 L 190 220" stroke="#0284c7" stroke-width="1.5" opacity="0.6" />
+    <path d="M 260 95 L 260 230" stroke="#38bdf8" stroke-width="2" opacity="0.7" />
+    <path d="M 330 105 L 330 220" stroke="#0284c7" stroke-width="1.5" opacity="0.6" />
+
+    <!-- Torsional Cross Bracing -->
+    <line x1="140" y1="120" x2="380" y2="220" stroke="#38bdf8" stroke-width="1" opacity="0.4" stroke-dasharray="3 3" />
+    <line x1="380" y1="120" x2="140" y2="220" stroke="#38bdf8" stroke-width="1" opacity="0.4" stroke-dasharray="3 3" />
+
+    <!-- Structural Stress Nodes -->
+    <circle cx="140" cy="120" r="5" fill="#38bdf8" />
+    <circle cx="380" cy="120" r="5" fill="#38bdf8" />
+    <circle cx="260" cy="95" r="4" fill="#67e8f9" />
+    <circle cx="60" cy="220" r="5" fill="#0284c7" />
+    <circle cx="460" cy="220" r="5" fill="#0284c7" />
+  </g>
+
+  <!-- Technical Telemetry & Specs Badges -->
+  <g font-family="monospace" font-size="11" fill="#94a3b8" letter-spacing="1.5">
+    <text x="50" y="70" fill="#38bdf8" font-weight="bold">BMW M PERFORMANCE // COMPOSITE ENGINEERING</text>
+    <text x="50" y="90" opacity="0.7">TORAYCA® T1100G CARBON WEAVE // DRY PRE-PREG AUTOCLAVE</text>
+    
+    <!-- Top-Right Spec Box -->
+    <rect x="580" y="45" width="170" height="55" rx="6" fill="#0f172a" stroke="#1e293b" opacity="0.8" />
+    <text x="595" y="68" fill="#64748b" font-size="10">RIGIDITY RATIO</text>
+    <text x="595" y="88" fill="#38bdf8" font-weight="bold" font-size="14">+48.2 kNm/deg</text>
+
+    <!-- M Tricolor Accent Bar -->
+    <rect x="50" y="520" width="120" height="3" fill="url(#m-glow)" rx="1.5" />
+    <text x="50" y="545" fill="#f8fafc" font-size="12" font-weight="bold">CFRP CARBON CORE</text>
+    <text x="50" y="562" fill="#64748b" font-size="10">INTEGRATED ROLL-CAGE MONOCOQUE</text>
+
+    <!-- Bottom-Right Weight Advantage -->
+    <text x="630" y="545" fill="#64748b" font-size="10">WEIGHT REDUCTION</text>
+    <text x="630" y="565" fill="#38bdf8" font-size="13" font-weight="bold">-34.8 KG</text>
+  </g>
+
+  <!-- Vignette Border -->
+  <rect width="800" height="600" fill="none" stroke="#1e293b" stroke-width="2" opacity="0.4" />
+</svg>
