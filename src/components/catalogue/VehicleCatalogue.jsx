@@ -1,18 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { BMW_VEHICLES, CATEGORIES } from '../../data/vehiclesData';
+import { CATEGORIES } from '../../data/vehiclesData';
+import { useLiveVehicles } from '../../hooks/useLiveCatalogData';
 import VehicleCard from './VehicleCard';
 import VehicleDetailModal from './VehicleDetailModal';
 import { Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { sound } from '../../utils/soundEngine';
 
 export default function VehicleCatalogue({ onOpenTestDrive }) {
+  const liveVehicles = useLiveVehicles();
   const [activeCategory, setActiveCategory] = useState('All Models');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('featured');
   const [selectedVehicle, setSelectedVehicle] = useState(null);
 
   const filteredVehicles = useMemo(() => {
-    return BMW_VEHICLES.filter((vehicle) => {
+    return liveVehicles.filter((vehicle) => {
       let matchCat = true;
       if (activeCategory === 'Sedans') {
         matchCat = vehicle.category === 'Sedan';
@@ -55,7 +57,7 @@ export default function VehicleCatalogue({ onOpenTestDrive }) {
       }
       return 0; // default featured order
     });
-  }, [activeCategory, searchQuery, sortBy]);
+  }, [liveVehicles, activeCategory, searchQuery, sortBy]);
 
   const handleCategorySelect = (cat) => {
     sound.playClick();

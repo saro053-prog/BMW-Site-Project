@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Check, Shield, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { FLAGSHIP_DEALERS } from '../../data/dealersData';
+import { useLiveDealers } from '../../hooks/useLiveCatalogData';
 import { sound } from '../../utils/soundEngine';
 
 const AVAILABLE_PACKAGES = [
@@ -12,12 +12,13 @@ const AVAILABLE_PACKAGES = [
 ];
 
 export default function ExactSpecModal({ isOpen, onClose, selectedPaint, selectedWheel, initialPrice = 79100 }) {
+  const liveDealers = useLiveDealers();
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
     email: '',
     phone: '',
-    dealerId: FLAGSHIP_DEALERS[0]?.id || 'bmw-madurai',
+    dealerId: liveDealers[0]?.id || 'bmw-madurai',
     deliveryTiming: '4 to 6 Weeks Atelier Delivery',
     notes: '',
   });
@@ -86,7 +87,7 @@ export default function ExactSpecModal({ isOpen, onClose, selectedPaint, selecte
 
   if (!isOpen) return null;
 
-  const currentDealer = FLAGSHIP_DEALERS.find((d) => d.id === formData.dealerId) || FLAGSHIP_DEALERS[0];
+  const currentDealer = liveDealers.find((d) => d.id === formData.dealerId) || liveDealers[0];
   const packagesCost = selectedPackages.reduce((sum, pkgId) => {
     const pkg = AVAILABLE_PACKAGES.find(p => p.id === pkgId);
     return sum + (pkg ? pkg.price : 0);
@@ -434,7 +435,7 @@ export default function ExactSpecModal({ isOpen, onClose, selectedPaint, selecte
                       onChange={(e) => setFormData({ ...formData, dealerId: e.target.value })}
                       className="w-full p-2.5 rounded-xl bg-zinc-900 border border-white/10 text-xs text-white focus:outline-none focus:border-sky-400/50"
                     >
-                      {FLAGSHIP_DEALERS.map((d) => (
+                      {liveDealers.map((d) => (
                         <option key={d.id} value={d.id} className="bg-zinc-900 text-white">
                           {d.name} ({d.city})
                         </option>

@@ -16,13 +16,21 @@ import {
   Calendar,
   AlertCircle,
   Sparkles,
+  Plus,
+  Pencil,
+  Trash2,
+  Upload,
+  MessageSquare,
 } from 'lucide-react';
 import { sound } from '../../utils/soundEngine';
+import { notifyCmsUpdated } from '../../hooks/useLiveCatalogData';
 
 export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin123' }) {
-  const [activeTab, setActiveTab] = useState('bookings'); // 'bookings' | 'exact_specs' | 'configurations' | 'subscribers' | 'dealerships'
+  const [activeTab, setActiveTab] = useState('bookings'); // 'bookings' | 'exact_specs' | 'fleet' | 'dealerships' | 'inquiries' | 'configurations' | 'subscribers'
   const [bookings, setBookings] = useState([]);
   const [exactSpecs, setExactSpecs] = useState([]);
+  const [cars, setCars] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
   const [configurations, setConfigurations] = useState([]);
   const [subscribers, setSubscribers] = useState([]);
   const [dealers, setDealers] = useState([]);
@@ -36,6 +44,14 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
   const [toastMessage, setToastMessage] = useState(null);
   const toastTimeoutRef = useRef(null);
 
+  // CMS Editor States
+  const [editingCar, setEditingCar] = useState(null);
+  const [isNewCar, setIsNewCar] = useState(false);
+  const [editingDealer, setEditingDealer] = useState(null);
+  const [isNewDealer, setIsNewDealer] = useState(false);
+  const [savingCms, setSavingCms] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
   const showToast = (message, type = 'success') => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     setToastMessage({ message, type });
@@ -47,13 +63,15 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      const [healthRes, bookingsRes, exactSpecsRes, configsRes, subsRes, dealersRes] = await Promise.all([
+      const [healthRes, bookingsRes, exactSpecsRes, configsRes, subsRes, dealersRes, carsRes, inquiriesRes] = await Promise.all([
         fetch('/api/health'),
         fetch('/api/bookings'),
         fetch('/api/exact-spec-reservations'),
         fetch('/api/configurations'),
         fetch('/api/newsletter'),
         fetch('/api/dealers'),
+        fetch('/api/cars'),
+        fetch('/api/dealer-inquiries'),
       ]);
 
       if (healthRes.ok) {
@@ -80,6 +98,14 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
         const d = await dealersRes.json();
         setDealers(d.data || []);
       }
+      if (carsRes.ok) {
+        const d = await carsRes.json();
+        setCars(d.data || []);
+      }
+      if (inquiriesRes.ok) {
+        const d = await inquiriesRes.json();
+        setInquiries(d.data || []);
+      }
     } catch (err) {
       console.error('Error fetching database telemetry:', err);
     } finally {
@@ -103,7 +129,9 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
         fetch('/api/configurations').then((r) => (r.ok ? r.json() : null)),
         fetch('/api/newsletter').then((r) => (r.ok ? r.json() : null)),
         fetch('/api/dealers').then((r) => (r.ok ? r.json() : null)),
-      ]).then(([healthData, bookingsData, exactSpecsData, configsData, subsData, dealersData]) => {
+        fetch('/api/cars').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/dealer-inquiries').then((r) => (r.ok ? r.json() : null)),
+      ]).then(([healthData, bookingsData, exactSpecsData, configsData, subsData, dealersData, carsData, inquiriesData]) => {
         if (!ignore) {
           if (healthData?.metrics) setMetrics(healthData.metrics);
           if (bookingsData?.data) setBookings(bookingsData.data);
@@ -111,6 +139,8 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
           if (configsData?.data) setConfigurations(configsData.data);
           if (subsData?.data) setSubscribers(subsData.data);
           if (dealersData?.data) setDealers(dealersData.data);
+          if (carsData?.data) setCars(carsData.data);
+          if (inquiriesData?.data) setInquiries(inquiriesData.data);
         }
       }).catch((err) => {
         console.error('Error loading database tables:', err);
@@ -205,6 +235,155 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
       showToast('Network error communicating with SQLite server.', 'error');
     } finally {
       setUpdatingSpecCode(null);
+    }
+  };
+
+  const handleUploadImage = async (file, onUrlReady) => {
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('admin_passcode', adminPasscode || 'admin123');
+      const res = await fetch('/api/admin/upload-image', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playChime();
+        onUrlReady(data.url);
+        showToast('✓ Image uploaded successfully!', 'success');
+      } else {
+        showToast(data.error || 'Image upload failed.', 'error');
+      }
+    } catch {
+      showToast('Network error uploading image.', 'error');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleSaveCar = async (e) => {
+    e.preventDefault();
+    if (!editingCar) return;
+    setSavingCms(true);
+    try {
+      const url = isNewCar ? '/api/admin/cars' : `/api/admin/cars/${editingCar.id}`;
+      const method = isNewCar ? 'POST' : 'PUT';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...editingCar, admin_passcode: adminPasscode || 'admin123' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playChime();
+        if (isNewCar) {
+          setCars((prev) => [data.data, ...prev]);
+        } else {
+          setCars((prev) => prev.map((c) => (c.id === data.data.id ? data.data : c)));
+        }
+        setEditingCar(null);
+        notifyCmsUpdated();
+        showToast(`✓ ${data.message}`, 'success');
+      } else {
+        showToast(data.error || 'Failed to save vehicle.', 'error');
+      }
+    } catch {
+      showToast('Network error saving vehicle.', 'error');
+    } finally {
+      setSavingCms(false);
+    }
+  };
+
+  const handleDeleteCar = async (carId, carName) => {
+    if (!window.confirm(`Remove "${carName}" from the live website fleet?`)) return;
+    try {
+      const res = await fetch(`/api/admin/cars/${carId}`, {
+        method: 'DELETE',
+        headers: { 'X-Admin-Passcode': adminPasscode || 'admin123' },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playClick();
+        setCars((prev) => prev.filter((c) => c.id !== carId));
+        notifyCmsUpdated();
+        showToast(`✓ "${carName}" removed from fleet.`, 'success');
+      } else {
+        showToast(data.error || 'Failed to delete vehicle.', 'error');
+      }
+    } catch {
+      showToast('Network error deleting vehicle.', 'error');
+    }
+  };
+
+  const handleSaveDealer = async (e) => {
+    e.preventDefault();
+    if (!editingDealer) return;
+    setSavingCms(true);
+    try {
+      const url = isNewDealer ? '/api/admin/dealers' : `/api/admin/dealers/${editingDealer.id}`;
+      const method = isNewDealer ? 'POST' : 'PUT';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...editingDealer, admin_passcode: adminPasscode || 'admin123' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playChime();
+        if (isNewDealer) {
+          setDealers((prev) => [data.data, ...prev]);
+        } else {
+          setDealers((prev) => prev.map((d) => (d.id === data.data.id ? data.data : d)));
+        }
+        setEditingDealer(null);
+        notifyCmsUpdated();
+        showToast(`✓ ${data.message}`, 'success');
+      } else {
+        showToast(data.error || 'Failed to save atelier.', 'error');
+      }
+    } catch {
+      showToast('Network error saving atelier.', 'error');
+    } finally {
+      setSavingCms(false);
+    }
+  };
+
+  const handleDeleteDealer = async (dealerId, dealerName) => {
+    if (!window.confirm(`Remove "${dealerName}" from the live website?`)) return;
+    try {
+      const res = await fetch(`/api/admin/dealers/${dealerId}`, {
+        method: 'DELETE',
+        headers: { 'X-Admin-Passcode': adminPasscode || 'admin123' },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playClick();
+        setDealers((prev) => prev.filter((d) => d.id !== dealerId));
+        notifyCmsUpdated();
+        showToast(`✓ "${dealerName}" removed.`, 'success');
+      } else {
+        showToast(data.error || 'Failed to delete atelier.', 'error');
+      }
+    } catch {
+      showToast('Network error deleting atelier.', 'error');
+    }
+  };
+
+  const handleUpdateInquiryStatus = async (code, newStatus) => {
+    try {
+      const res = await fetch(`/api/dealer-inquiries/${code}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, admin_passcode: adminPasscode || 'admin123' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        sound.playChime();
+        setInquiries((prev) => prev.map((i) => (i.inquiry_code === code ? data.inquiry : i)));
+        showToast(`✓ Inquiry ${code} marked as ${newStatus}`, 'success');
+      }
+    } catch {
+      showToast('Error updating inquiry status.', 'error');
     }
   };
 
@@ -439,7 +618,39 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>ATELIERS & MADURAI ({dealers.length || 9})</span>
+              <span>ATELIERS ({dealers.length || 9})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setActiveTab('fleet');
+              }}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center space-x-2 ${
+                activeTab === 'fleet'
+                  ? 'bg-emerald-500 text-black font-semibold shadow-md'
+                  : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5" />
+              <span>MANAGE FLEET ({cars.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setActiveTab('inquiries');
+              }}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center space-x-2 ${
+                activeTab === 'inquiries'
+                  ? 'bg-sky-500 text-white font-semibold shadow-md'
+                  : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>AREA MESSAGES ({inquiries.length})</span>
             </button>
           </div>
 
@@ -1179,50 +1390,293 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
             </div>
           )}
 
-          {activeTab === 'dealerships' && (
+          {activeTab === 'fleet' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-base font-medium text-white">Manage BMW Vehicle Fleet (No-Code CMS)</h4>
+                  <p className="text-xs text-zinc-400">
+                    Add new cars, update prices, edit specs, or upload new car photos directly. Changes appear live on the website!
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setIsNewCar(true);
+                    setEditingCar({
+                      model_name: '',
+                      model_code: 'G8X',
+                      series: 'BMW M Series',
+                      category: 'Coupes & Roadsters',
+                      tagline: '',
+                      price: '$85,000',
+                      price_note: 'Base MSRP (Ex-Showroom)',
+                      powertrain: '3.0L TwinPower Turbo Inline-6',
+                      drivetrain: 'M xDrive All-Wheel Drive',
+                      power_hp: 503,
+                      torque_nm: 650,
+                      acceleration: '3.5s',
+                      top_speed: '250 km/h',
+                      badge: 'NEW ARRIVAL',
+                      is_electric: false,
+                      is_m: true,
+                      hero_image: '/images/bmw_models/bmw-m4-coupe.jpg',
+                      interior_image: '/images/bmw_models/bmw_interior_cockpit.jpg',
+                      features: 'M Carbon Roof, BMW Curved Display, Adaptive M Suspension',
+                    });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs font-mono uppercase tracking-wider flex items-center space-x-1.5 cursor-pointer shadow-lg"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>ADD NEW VEHICLE</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {cars
+                  .filter((c) => {
+                    if (!searchQuery.trim()) return true;
+                    const q = searchQuery.toLowerCase();
+                    return (
+                      c.model_name?.toLowerCase().includes(q) ||
+                      c.series?.toLowerCase().includes(q) ||
+                      c.category?.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((car) => (
+                    <div key={car.id} className="rounded-2xl border border-white/10 bg-white/5 overflow-hidden flex flex-col">
+                      <div className="relative h-36 bg-black">
+                        <img
+                          src={car.hero_image || '/images/bmw_models/bmw-m4-coupe.jpg'}
+                          alt={car.model_name}
+                          className="w-full h-full object-cover"
+                        />
+                        {car.badge && (
+                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/70 border border-white/15 text-[9px] font-mono text-sky-300 uppercase">
+                            {car.badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                        <div>
+                          <span className="text-[10px] font-mono text-sky-400 uppercase">{car.series} • {car.category}</span>
+                          <h5 className="text-sm font-semibold text-white mt-0.5">{car.model_name}</h5>
+                          <div className="flex items-center justify-between mt-1.5 text-xs font-mono">
+                            <span className="text-emerald-400 font-bold">{car.price}</span>
+                            <span className="text-zinc-400">{car.power_hp} HP • {car.acceleration}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center space-x-2 pt-2 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              setIsNewCar(false);
+                              setEditingCar({
+                                ...car,
+                                features: Array.isArray(car.features) ? car.features.join(', ') : '',
+                              });
+                            }}
+                            className="flex-1 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-black font-mono text-[11px] font-semibold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>EDIT / PRICE / IMG</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCar(car.id, car.model_name)}
+                            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white transition-all cursor-pointer"
+                            title="Delete vehicle"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'inquiries' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-base font-medium text-white">Flagship Ateliers & South India Sanctuaries</h4>
+                  <h4 className="text-base font-medium text-white">Area Concierge & Email Messages</h4>
                   <p className="text-xs text-zinc-400">
-                    Verified dealerships in SQLite <code className="text-sky-300 font-mono">dealerships</code> table.
+                    Direct messages sent by visitors to specific area dealership emails (Madurai, Chennai, Coimbatore, etc.).
                   </p>
                 </div>
-                <span className="text-xs font-mono text-amber-400 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-400/20">
-                  Madurai Flagship Active
+                <span className="text-xs font-mono text-sky-400 bg-sky-500/10 px-3 py-1 rounded-full border border-sky-400/20">
+                  {inquiries.length} Messages
                 </span>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 overflow-hidden bg-black/40 shadow-xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 bg-white/5 text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
+                        <th className="p-3.5">Ref Code</th>
+                        <th className="p-3.5">Target Area & Email</th>
+                        <th className="p-3.5">Customer</th>
+                        <th className="p-3.5">Message</th>
+                        <th className="p-3.5">Status</th>
+                        <th className="p-3.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {inquiries.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="p-8 text-center text-zinc-400">
+                            No direct area messages yet. Visitors can click any Atelier Email in the Dealers section to send a message!
+                          </td>
+                        </tr>
+                      ) : (
+                        inquiries.map((inq) => (
+                          <tr key={inq.inquiry_code} className="hover:bg-white/5">
+                            <td className="p-3.5 font-mono text-sky-400 font-semibold">{inq.inquiry_code}</td>
+                            <td className="p-3.5">
+                              <span className="text-white font-medium block">{inq.dealership_city || inq.dealership_name}</span>
+                              <span className="text-[11px] font-mono text-sky-300 block">{inq.dealership_email}</span>
+                            </td>
+                            <td className="p-3.5">
+                              <span className="text-white block">{inq.customer_name}</span>
+                              <span className="text-[11px] font-mono text-zinc-400 block">{inq.customer_email}</span>
+                              {inq.customer_phone && <span className="text-[10px] font-mono text-zinc-500 block">{inq.customer_phone}</span>}
+                            </td>
+                            <td className="p-3.5 max-w-xs">
+                              <span className="text-zinc-200 font-medium block">{inq.subject}</span>
+                              <span className="text-zinc-400 text-[11px] line-clamp-2">{inq.message}</span>
+                            </td>
+                            <td className="p-3.5 font-mono">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] border ${
+                                inq.status === 'REPLIED'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                                  : 'bg-amber-500/15 text-amber-300 border-amber-400/30'
+                              }`}>
+                                {inq.status}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-right">
+                              {inq.status !== 'REPLIED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateInquiryStatus(inq.inquiry_code, 'REPLIED')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-[10px] font-mono cursor-pointer"
+                                >
+                                  MARK REPLIED
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'dealerships' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-base font-medium text-white">Flagship Ateliers & Area Showrooms (No-Code CMS)</h4>
+                  <p className="text-xs text-zinc-400">
+                    Add new showrooms, upload showroom photos, or update area emails, phone numbers, and addresses.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setIsNewDealer(true);
+                    setEditingDealer({
+                      name: '',
+                      city: '',
+                      address: '',
+                      phone: '+91 452 000 0000',
+                      email: '',
+                      type: 'Flagship Atelier',
+                      hours: 'Mon - Sun: 09:30 AM - 08:00 PM',
+                      image: '/images/dealers/madurai_atelier.jpg',
+                      features: 'VIP Lounge, M Performance Studio, Test Track',
+                    });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs font-mono uppercase tracking-wider flex items-center space-x-1.5 cursor-pointer shadow-lg"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>ADD NEW ATELIER</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {dealers.map((d) => {
-                  const isMadurai = d.city.includes('Madurai');
+                  const isMadurai = d.city?.includes('Madurai');
                   return (
                     <div
                       key={d.id}
-                      className={`p-5 rounded-2xl border transition-all ${
+                      className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all ${
                         isMadurai
                           ? 'border-amber-400/60 bg-amber-500/10 shadow-[0_0_20px_rgba(245,158,11,0.2)]'
                           : 'border-white/10 bg-white/5'
                       }`}
                     >
-                      <div className="flex justify-between items-start mb-2">
-                        <span className={`text-[10px] font-mono uppercase tracking-widest ${isMadurai ? 'text-amber-400 font-bold' : 'text-sky-400'}`}>
-                          {d.city}
-                        </span>
+                      <div className="h-28 bg-black relative">
+                        <img
+                          src={d.image || '/images/dealers/madurai_atelier.jpg'}
+                          alt={d.name}
+                          className="w-full h-full object-cover"
+                        />
                         {isMadurai && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[9px] font-mono text-amber-300">
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-amber-500/90 text-black font-bold text-[9px] font-mono">
                             SOUTH INDIA HQ
                           </span>
                         )}
                       </div>
-                      <h5 className="text-sm font-semibold text-white mb-2">{d.name}</h5>
-                      <div className="space-y-1.5 text-xs text-zinc-400 font-light">
-                        <div className="flex items-start space-x-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
-                          <span>{d.address}</span>
+                      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                        <div>
+                          <span className={`text-[10px] font-mono uppercase tracking-widest ${isMadurai ? 'text-amber-400 font-bold' : 'text-sky-400'}`}>
+                            {d.city}
+                          </span>
+                          <h5 className="text-sm font-semibold text-white mt-0.5">{d.name}</h5>
+                          <div className="space-y-1 text-xs text-zinc-400 font-light mt-2">
+                            <div className="flex items-start space-x-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                              <span className="line-clamp-2">{d.address}</span>
+                            </div>
+                            <div className="text-[11px] font-mono text-zinc-300">Phone: {d.phone}</div>
+                            <div className="text-[11px] font-mono text-sky-300 truncate">Email: {d.email}</div>
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono text-zinc-300">Phone: {d.phone}</div>
-                        <div className="text-[11px] font-mono text-zinc-400 truncate">Email: {d.email}</div>
+                        <div className="flex items-center space-x-2 pt-2 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              setIsNewDealer(false);
+                              setEditingDealer({
+                                ...d,
+                                features: Array.isArray(d.features) ? d.features.join(', ') : '',
+                              });
+                            }}
+                            className="flex-1 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-black font-mono text-[11px] font-semibold flex items-center justify-center space-x-1 transition-all cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>EDIT / PHOTO</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDealer(d.id, d.name)}
+                            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white transition-all cursor-pointer"
+                            title="Delete atelier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1251,11 +1705,15 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
               ? `Showing ${filteredBookings.length} of ${bookings.length} test drive bookings`
               : activeTab === 'exact_specs'
               ? `Showing ${filteredExactSpecs.length} of ${exactSpecs.length} custom exact spec reservations`
+              : activeTab === 'fleet'
+              ? `Managing ${cars.length} BMW vehicles in SQLite`
+              : activeTab === 'inquiries'
+              ? `Showing ${inquiries.length} area concierge messages`
               : activeTab === 'configurations'
               ? `Showing ${filteredConfigs.length} of ${configurations.length} 360 studio builds`
               : activeTab === 'subscribers'
               ? `Showing ${filteredSubs.length} of ${subscribers.length} newsletter subscribers`
-              : `Showing ${dealers.length} flagship experience centers`}
+              : `Managing ${dealers.length} flagship experience centers`}
           </span>
           <button
             type="button"
@@ -1269,6 +1727,294 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
           </button>
         </div>
       </div>
+
+      {/* VEHICLE CMS EDITOR MODAL */}
+      {editingCar && (
+        <div
+          onClick={() => setEditingCar(null)}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveCar}
+            className="w-full max-w-2xl bg-[#0b0e14] border border-white/15 rounded-3xl p-6 space-y-4 text-xs my-auto shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h4 className="text-base font-semibold text-white">
+                {isNewCar ? 'Add New BMW Vehicle' : `Edit Vehicle: ${editingCar.model_name}`}
+              </h4>
+              <button type="button" onClick={() => setEditingCar(null)} className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Easy Document-Style Image Upload */}
+            <div className="p-4 rounded-2xl bg-white/5 border border-dashed border-sky-400/40 flex flex-col sm:flex-row items-center gap-4">
+              <img
+                src={editingCar.hero_image || '/images/bmw_models/bmw-m4-coupe.jpg'}
+                alt="Preview"
+                className="w-32 h-20 object-cover rounded-xl border border-white/10 bg-black shrink-0"
+              />
+              <div className="flex-1 space-y-2">
+                <span className="font-mono uppercase text-[10px] text-sky-400 block">
+                  CAR PHOTO (UPLOAD LIKE A DOCUMENT)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-semibold cursor-pointer inline-flex items-center space-x-1.5 transition-all">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingImage ? 'Uploading...' : 'Choose Image File'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleUploadImage(file, (url) => setEditingCar({ ...editingCar, hero_image: url }));
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEditingCar({ ...editingCar, hero_image: '/images/bmw_models/bmw-m4-coupe.jpg' })}
+                    className="px-3 py-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 border border-white/10 cursor-pointer"
+                  >
+                    Reset Image
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Model Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingCar.model_name}
+                  onChange={(e) => setEditingCar({ ...editingCar, model_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Price / Rate *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingCar.price}
+                  onChange={(e) => setEditingCar({ ...editingCar, price: e.target.value })}
+                  placeholder="e.g. $79,100"
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-emerald-400/40 text-emerald-300 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Category</label>
+                <select
+                  value={editingCar.category}
+                  onChange={(e) => setEditingCar({ ...editingCar, category: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-white"
+                >
+                  <option value="Sedan">Sedan</option>
+                  <option value="SUVs">SUVs</option>
+                  <option value="Coupes & Roadsters">Coupes & Roadsters</option>
+                  <option value="Electric Vehicles">Electric Vehicles</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Series</label>
+                <input
+                  type="text"
+                  value={editingCar.series}
+                  onChange={(e) => setEditingCar({ ...editingCar, series: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Power (HP)</label>
+                <input
+                  type="number"
+                  value={editingCar.power_hp}
+                  onChange={(e) => setEditingCar({ ...editingCar, power_hp: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">0–100 km/h</label>
+                <input
+                  type="text"
+                  value={editingCar.acceleration}
+                  onChange={(e) => setEditingCar({ ...editingCar, acceleration: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Badge</label>
+                <input
+                  type="text"
+                  value={editingCar.badge || ''}
+                  onChange={(e) => setEditingCar({ ...editingCar, badge: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div className="flex items-center space-x-4 pt-4">
+                <label className="flex items-center space-x-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingCar.is_m)}
+                    onChange={(e) => setEditingCar({ ...editingCar, is_m: e.target.checked })}
+                  />
+                  <span>BMW M Model</span>
+                </label>
+                <label className="flex items-center space-x-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingCar.is_electric)}
+                    onChange={(e) => setEditingCar({ ...editingCar, is_electric: e.target.checked })}
+                  />
+                  <span>Electric (BMW i)</span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Tagline / Description</label>
+              <input
+                type="text"
+                value={editingCar.tagline || ''}
+                onChange={(e) => setEditingCar({ ...editingCar, tagline: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-3 pt-2 border-t border-white/10">
+              <button type="button" onClick={() => setEditingCar(null)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300 hover:text-white cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingCms}
+                className="px-6 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold uppercase tracking-wider cursor-pointer"
+              >
+                {savingCms ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ATELIER / DEALER CMS EDITOR MODAL */}
+      {editingDealer && (
+        <div
+          onClick={() => setEditingDealer(null)}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveDealer}
+            className="w-full max-w-xl bg-[#0b0e14] border border-white/15 rounded-3xl p-6 space-y-4 text-xs my-auto shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h4 className="text-base font-semibold text-white">
+                {isNewDealer ? 'Add New BMW Atelier / Area' : `Edit Atelier: ${editingDealer.name}`}
+              </h4>
+              <button type="button" onClick={() => setEditingDealer(null)} className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/5 border border-dashed border-sky-400/40 flex flex-col sm:flex-row items-center gap-4">
+              <img
+                src={editingDealer.image || '/images/dealers/madurai_atelier.jpg'}
+                alt="Showroom Preview"
+                className="w-32 h-20 object-cover rounded-xl border border-white/10 bg-black shrink-0"
+              />
+              <div className="flex-1 space-y-2">
+                <span className="font-mono uppercase text-[10px] text-sky-400 block">
+                  SHOWROOM PHOTO (UPLOAD LIKE A DOCUMENT)
+                </span>
+                <label className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-black font-semibold cursor-pointer inline-flex items-center space-x-1.5 transition-all">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingImage ? 'Uploading...' : 'Choose Showroom Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUploadImage(file, (url) => setEditingDealer({ ...editingDealer, image: url }));
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Showroom Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingDealer.name}
+                  onChange={(e) => setEditingDealer({ ...editingDealer, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">City / Area *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingDealer.city}
+                  onChange={(e) => setEditingDealer({ ...editingDealer, city: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Area Concierge Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={editingDealer.email}
+                  onChange={(e) => setEditingDealer({ ...editingDealer, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-sky-400/40 text-sky-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Phone</label>
+                <input
+                  type="text"
+                  value={editingDealer.phone}
+                  onChange={(e) => setEditingDealer({ ...editingDealer, phone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="font-mono text-[10px] text-zinc-400 uppercase block mb-1">Full Address *</label>
+              <input
+                type="text"
+                required
+                value={editingDealer.address}
+                onChange={(e) => setEditingDealer({ ...editingDealer, address: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-3 pt-2 border-t border-white/10">
+              <button type="button" onClick={() => setEditingDealer(null)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300 hover:text-white cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingCms}
+                className="px-6 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold uppercase tracking-wider cursor-pointer"
+              >
+                {savingCms ? 'Saving...' : 'Save Atelier'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, ArrowRight, ArrowLeft, AlertTriangle, Check } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BMW_VEHICLES } from '../../data/vehiclesData';
-import { FLAGSHIP_DEALERS } from '../../data/dealersData';
+import { useLiveVehicles, useLiveDealers } from '../../hooks/useLiveCatalogData';
 import { sound } from '../../utils/soundEngine';
 
 const TIME_SLOTS = [
@@ -12,12 +11,14 @@ const TIME_SLOTS = [
 ];
 
 export default function TestDriveModal({ isOpen, onClose, initialVehicle, initialDealer, initialSpec }) {
+  const liveVehicles = useLiveVehicles();
+  const liveDealers = useLiveDealers();
   const [step, setStep] = useState(1);
   const [userSelectedVehicleId, setUserSelectedVehicleId] = useState(null);
   const [userSelectedDealerId, setUserSelectedDealerId] = useState(null);
 
-  const selectedVehicleId = userSelectedVehicleId || initialVehicle?.id || BMW_VEHICLES[0].id;
-  const selectedDealerId = userSelectedDealerId || initialDealer?.id || FLAGSHIP_DEALERS[0].id;
+  const selectedVehicleId = userSelectedVehicleId || initialVehicle?.id || liveVehicles[0]?.id;
+  const selectedDealerId = userSelectedDealerId || initialDealer?.id || liveDealers[0]?.id;
 
   const [preferredDate, setPreferredDate] = useState('2026-11-01');
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[1]);
@@ -117,8 +118,8 @@ export default function TestDriveModal({ isOpen, onClose, initialVehicle, initia
 
   if (!isOpen) return null;
 
-  const currentVehicle = BMW_VEHICLES.find((v) => v.id === selectedVehicleId) || BMW_VEHICLES[0];
-  const currentDealer = FLAGSHIP_DEALERS.find((d) => d.id === selectedDealerId) || FLAGSHIP_DEALERS[0];
+  const currentVehicle = liveVehicles.find((v) => v.id === selectedVehicleId) || liveVehicles[0];
+  const currentDealer = liveDealers.find((d) => d.id === selectedDealerId) || liveDealers[0];
 
   const handleNextStep = async () => {
     sound.playClick();
@@ -291,7 +292,7 @@ export default function TestDriveModal({ isOpen, onClose, initialVehicle, initia
                 onWheel={(e) => e.stopPropagation()}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1 overscroll-contain"
               >
-                {BMW_VEHICLES.map((v) => (
+                {liveVehicles.map((v) => (
                   <div
                     key={v.id}
                     onClick={() => {
@@ -345,7 +346,7 @@ export default function TestDriveModal({ isOpen, onClose, initialVehicle, initia
                   onWheel={(e) => e.stopPropagation()}
                   className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1 overscroll-contain"
                 >
-                  {FLAGSHIP_DEALERS.map((d) => (
+                  {liveDealers.map((d) => (
                     <div
                       key={d.id}
                       onClick={() => {

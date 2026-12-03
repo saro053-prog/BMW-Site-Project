@@ -4,18 +4,22 @@ import json
 import random
 import re
 import time
+import shutil
 import sqlite3
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Request, HTTPException, status, Query, Path as FPath
+from fastapi import FastAPI, Request, HTTPException, status, Query, Path as FPath, UploadFile, File, Form
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parent
+UPLOADS_DIR = PROJECT_ROOT / "public" / "images" / "uploads"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "bmw_luxury.sqlite"
@@ -193,6 +197,25 @@ def init_database():
 
     cur.execute("CREATE INDEX IF NOT EXISTS idx_py_spec_code ON exact_spec_reservations(reservation_code);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_py_spec_status ON exact_spec_reservations(status);")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS dealer_inquiries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inquiry_code TEXT UNIQUE NOT NULL,
+            dealership_id TEXT NOT NULL,
+            dealership_name TEXT NOT NULL,
+            dealership_city TEXT,
+            dealership_email TEXT NOT NULL,
+            customer_name TEXT NOT NULL,
+            customer_email TEXT NOT NULL,
+            customer_phone TEXT,
+            subject TEXT,
+            message TEXT NOT NULL,
+            status TEXT DEFAULT 'NEW',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_py_inq_status ON dealer_inquiries(status);")
 
     conn.commit()
     conn.close()
@@ -904,6 +927,381 @@ async def login_user(request: Request):
     token = f"bmw_token_{user['id']}_{int(time.time() * 1000)}"
 
     return {"success": True, "user": user, "token": token}
+
+# ==============================================================================
+# ADMIN CMS: IMAGE UPLOAD, VEHICLE MANAGEMENT, DEALER MANAGEMENT & AREA EMAILS
+# ==============================================================================
+
+def verify_admin_passcode(passcode: Optional[str]):
+    if passcode not in ["admin123", "bmw2026"]:
+        return False
+    return True
+
+@app.post("/api/admin/upload-image")
+async def admin_upload_image(
+    file: UploadFile = File(...),
+    admin_passcode: str = Form(...)
+):
+    if not verify_admin_passcode(admin_passcode):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    if not file.filename:
+        return JSONResponse(status_code=400, content={"success": False, "error": "No image file provided."})
+
+    ext = Path(file.filename).suffix.lower()
+    if ext not in [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Unsupported image format. Use JPG, PNG, WEBP, GIF, or AVIF."})
+
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(file.filename).stem)[:40]
+    unique_name = f"bmw_{int(time.time())}_{safe_stem}{ext}"
+    dest_path = UPLOADS_DIR / unique_name
+
+    with open(dest_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    public_url = f"/images/uploads/{unique_name}"
+    print(f"[ADMIN UPLOAD] Saved image: {public_url}")
+    return {"success": True, "url": public_url, "filename": unique_name}
+
+
+@app.post("/api/admin/cars", status_code=201)
+async def admin_create_car(request: Request):
+    body = await request.json()
+    if not verify_admin_passcode(body.get("admin_passcode")):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    model_name = (body.get("model_name") or "").strip()
+    price = (body.get("price") or "").strip()
+    series = (body.get("series") or "Custom Series").strip()
+    category = (body.get("category") or "Sedan").strip()
+
+    if not model_name or not price:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Model name and price are required."})
+
+    slug = re.sub(r"[^a-z0-9]+", "-", model_name.lower()).strip("-")
+    car_id = (body.get("id") or f"{slug}-{random.randint(100, 999)}").strip()
+    features = body.get("features") or []
+    if isinstance(features, str):
+        features = [f.strip() for f in features.split(",") if f.strip()]
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO car_models (
+            id, model_name, model_code, series, category, tagline, price, price_note,
+            powertrain, drivetrain, power_hp, torque_nm, acceleration, top_speed,
+            is_electric, is_m, badge, hero_image, interior_image, features_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        car_id,
+        model_name,
+        body.get("model_code") or "G8X",
+        series,
+        category,
+        body.get("tagline") or "Bespoke BMW Flagship Engineering",
+        price,
+        body.get("price_note") or "Base MSRP (Ex-Showroom)",
+        body.get("powertrain") or "3.0L TwinPower Turbo Inline-6",
+        body.get("drivetrain") or "M xDrive All-Wheel Drive",
+        int(body.get("power_hp") or 503),
+        int(body.get("torque_nm") or 650),
+        body.get("acceleration") or "3.5s",
+        body.get("top_speed") or "250 km/h",
+        1 if body.get("is_electric") else 0,
+        1 if body.get("is_m") else 0,
+        body.get("badge") or "NEW ARRIVAL",
+        body.get("hero_image") or "/images/bmw_models/bmw-m4-coupe.jpg",
+        body.get("interior_image") or "/images/bmw_models/bmw_interior_cockpit.jpg",
+        json.dumps(features)
+    ))
+    conn.commit()
+    cur.execute("SELECT * FROM car_models WHERE id = ?", (car_id,))
+    saved = dict(cur.fetchone())
+    saved["features"] = json.loads(saved.get("features_json") or "[]")
+    saved["isElectric"] = bool(saved.get("is_electric"))
+    saved["isM"] = bool(saved.get("is_m"))
+    conn.close()
+    print(f"[ADMIN CMS] Created vehicle: {model_name} ({car_id})")
+    return {"success": True, "message": f"Vehicle '{model_name}' added successfully.", "data": saved}
+
+
+@app.put("/api/admin/cars/{car_id}")
+async def admin_update_car(car_id: str, request: Request):
+    body = await request.json()
+    if not verify_admin_passcode(body.get("admin_passcode")):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM car_models WHERE id = ?", (car_id,))
+    existing = cur.fetchone()
+    if not existing:
+        conn.close()
+        return JSONResponse(status_code=404, content={"success": False, "error": "Vehicle not found."})
+
+    existing_dict = dict(existing)
+    features = body.get("features")
+    if features is None:
+        features_json = existing_dict.get("features_json") or "[]"
+    elif isinstance(features, str):
+        features_json = json.dumps([f.strip() for f in features.split(",") if f.strip()])
+    else:
+        features_json = json.dumps(features)
+
+    cur.execute("""
+        UPDATE car_models SET
+            model_name = ?,
+            model_code = ?,
+            series = ?,
+            category = ?,
+            tagline = ?,
+            price = ?,
+            price_note = ?,
+            powertrain = ?,
+            drivetrain = ?,
+            power_hp = ?,
+            torque_nm = ?,
+            acceleration = ?,
+            top_speed = ?,
+            is_electric = ?,
+            is_m = ?,
+            badge = ?,
+            hero_image = ?,
+            interior_image = ?,
+            features_json = ?
+        WHERE id = ?
+    """, (
+        (body.get("model_name") or existing_dict["model_name"]).strip(),
+        body.get("model_code") if body.get("model_code") is not None else existing_dict["model_code"],
+        body.get("series") or existing_dict["series"],
+        body.get("category") or existing_dict["category"],
+        body.get("tagline") if body.get("tagline") is not None else existing_dict["tagline"],
+        (body.get("price") or existing_dict["price"]).strip(),
+        body.get("price_note") if body.get("price_note") is not None else existing_dict["price_note"],
+        body.get("powertrain") if body.get("powertrain") is not None else existing_dict["powertrain"],
+        body.get("drivetrain") if body.get("drivetrain") is not None else existing_dict["drivetrain"],
+        int(body.get("power_hp") if body.get("power_hp") is not None else (existing_dict["power_hp"] or 0)),
+        int(body.get("torque_nm") if body.get("torque_nm") is not None else (existing_dict["torque_nm"] or 0)),
+        body.get("acceleration") if body.get("acceleration") is not None else existing_dict["acceleration"],
+        body.get("top_speed") if body.get("top_speed") is not None else existing_dict["top_speed"],
+        1 if (body.get("is_electric") if "is_electric" in body else existing_dict["is_electric"]) else 0,
+        1 if (body.get("is_m") if "is_m" in body else existing_dict["is_m"]) else 0,
+        body.get("badge") if body.get("badge") is not None else existing_dict["badge"],
+        body.get("hero_image") if body.get("hero_image") is not None else existing_dict["hero_image"],
+        body.get("interior_image") if body.get("interior_image") is not None else existing_dict["interior_image"],
+        features_json,
+        car_id
+    ))
+    conn.commit()
+    cur.execute("SELECT * FROM car_models WHERE id = ?", (car_id,))
+    updated = dict(cur.fetchone())
+    updated["features"] = json.loads(updated.get("features_json") or "[]")
+    updated["isElectric"] = bool(updated.get("is_electric"))
+    updated["isM"] = bool(updated.get("is_m"))
+    conn.close()
+    print(f"[ADMIN CMS] Updated vehicle: {updated['model_name']} ({car_id})")
+    return {"success": True, "message": f"Vehicle '{updated['model_name']}' updated.", "data": updated}
+
+
+@app.delete("/api/admin/cars/{car_id}")
+async def admin_delete_car(car_id: str, request: Request):
+    passcode = request.headers.get("X-Admin-Passcode") or request.query_params.get("admin_passcode")
+    if not passcode:
+        try:
+            body = await request.json()
+            passcode = body.get("admin_passcode")
+        except Exception:
+            passcode = None
+
+    if not verify_admin_passcode(passcode):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM car_models WHERE id = ?", (car_id,))
+    deleted = cur.rowcount
+    conn.commit()
+    conn.close()
+    if deleted == 0:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Vehicle not found."})
+    print(f"[ADMIN CMS] Deleted vehicle: {car_id}")
+    return {"success": True, "message": "Vehicle removed from fleet."}
+
+
+@app.post("/api/admin/dealers", status_code=201)
+async def admin_create_dealer(request: Request):
+    body = await request.json()
+    if not verify_admin_passcode(body.get("admin_passcode")):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    name = (body.get("name") or "").strip()
+    city = (body.get("city") or "").strip()
+    address = (body.get("address") or "").strip()
+    if not name or not city or not address:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Dealer name, city, and address are required."})
+
+    slug = re.sub(r"[^a-z0-9]+", "-", city.lower()).strip("-")
+    dealer_id = (body.get("id") or f"bmw-{slug}-{random.randint(100, 999)}").strip()
+    features = body.get("features") or ["VIP Lounge", "M Performance Studio", "Test Track"]
+    if isinstance(features, str):
+        features = [f.strip() for f in features.split(",") if f.strip()]
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO dealerships (id, name, city, address, phone, email, type, hours, image, features_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        dealer_id,
+        name,
+        city,
+        address,
+        body.get("phone") or "+91 452 000 0000",
+        body.get("email") or f"concierge.{slug}@bmw-atelier.com",
+        body.get("type") or "Flagship Atelier",
+        body.get("hours") or "Mon - Sun: 09:30 AM - 08:00 PM",
+        body.get("image") or "/images/dealers/madurai_atelier.jpg",
+        json.dumps(features)
+    ))
+    conn.commit()
+    cur.execute("SELECT * FROM dealerships WHERE id = ?", (dealer_id,))
+    saved = dict(cur.fetchone())
+    saved["features"] = json.loads(saved.get("features_json") or "[]")
+    conn.close()
+    return {"success": True, "message": f"Atelier '{name}' added.", "data": saved}
+
+
+@app.put("/api/admin/dealers/{dealer_id}")
+async def admin_update_dealer(dealer_id: str, request: Request):
+    body = await request.json()
+    if not verify_admin_passcode(body.get("admin_passcode")):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM dealerships WHERE id = ?", (dealer_id,))
+    existing = cur.fetchone()
+    if not existing:
+        conn.close()
+        return JSONResponse(status_code=404, content={"success": False, "error": "Atelier not found."})
+
+    d = dict(existing)
+    features = body.get("features")
+    if features is None:
+        features_json = d.get("features_json") or "[]"
+    elif isinstance(features, str):
+        features_json = json.dumps([f.strip() for f in features.split(",") if f.strip()])
+    else:
+        features_json = json.dumps(features)
+
+    cur.execute("""
+        UPDATE dealerships SET
+            name = ?, city = ?, address = ?, phone = ?, email = ?, type = ?, hours = ?, image = ?, features_json = ?
+        WHERE id = ?
+    """, (
+        (body.get("name") or d["name"]).strip(),
+        (body.get("city") or d["city"]).strip(),
+        (body.get("address") or d["address"]).strip(),
+        body.get("phone") if body.get("phone") is not None else d["phone"],
+        body.get("email") if body.get("email") is not None else d["email"],
+        body.get("type") if body.get("type") is not None else d["type"],
+        body.get("hours") if body.get("hours") is not None else d["hours"],
+        body.get("image") if body.get("image") is not None else d["image"],
+        features_json,
+        dealer_id
+    ))
+    conn.commit()
+    cur.execute("SELECT * FROM dealerships WHERE id = ?", (dealer_id,))
+    updated = dict(cur.fetchone())
+    updated["features"] = json.loads(updated.get("features_json") or "[]")
+    conn.close()
+    return {"success": True, "message": f"Atelier '{updated['name']}' updated.", "data": updated}
+
+
+@app.delete("/api/admin/dealers/{dealer_id}")
+async def admin_delete_dealer(dealer_id: str, request: Request):
+    passcode = request.headers.get("X-Admin-Passcode") or request.query_params.get("admin_passcode")
+    if not verify_admin_passcode(passcode):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM dealerships WHERE id = ?", (dealer_id,))
+    deleted = cur.rowcount
+    conn.commit()
+    conn.close()
+    if deleted == 0:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Atelier not found."})
+    return {"success": True, "message": "Atelier deleted."}
+
+
+@app.post("/api/dealer-inquiries", status_code=201)
+async def create_dealer_inquiry(request: Request):
+    body = await request.json()
+    dealership_id = (body.get("dealership_id") or "").strip()
+    dealership_name = (body.get("dealership_name") or "").strip()
+    dealership_city = (body.get("dealership_city") or "").strip()
+    dealership_email = (body.get("dealership_email") or "").strip()
+    customer_name = (body.get("customer_name") or "").strip()
+    customer_email = (body.get("customer_email") or "").strip().lower()
+    customer_phone = (body.get("customer_phone") or "").strip()
+    subject = (body.get("subject") or "VIP Atelier Concierge Inquiry").strip()
+    message = (body.get("message") or "").strip()
+
+    if not customer_name or not customer_email or not message:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Name, email, and message are required."})
+    if not re.match(r"^\S+@\S+\.\S+$", customer_email):
+        return JSONResponse(status_code=400, content={"success": False, "error": "Valid email address is required."})
+
+    inquiry_code = f"BMW-MSG-{random.randint(1000, 9999)}"
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO dealer_inquiries (
+            inquiry_code, dealership_id, dealership_name, dealership_city, dealership_email,
+            customer_name, customer_email, customer_phone, subject, message, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW')
+    """, (
+        inquiry_code, dealership_id, dealership_name, dealership_city, dealership_email,
+        customer_name, customer_email, customer_phone, subject, message
+    ))
+    conn.commit()
+    cur.execute("SELECT * FROM dealer_inquiries WHERE inquiry_code = ?", (inquiry_code,))
+    saved = dict(cur.fetchone())
+    conn.close()
+    print(f"[AREA EMAIL INQUIRY] {inquiry_code} -> {dealership_email} ({dealership_city})")
+    return {"success": True, "message": f"Message delivered to {dealership_email}!", "inquiry": saved}
+
+
+@app.get("/api/dealer-inquiries")
+def get_dealer_inquiries():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM dealer_inquiries ORDER BY id DESC LIMIT 200")
+    rows = cur.fetchall()
+    conn.close()
+    return {"success": True, "count": len(rows), "data": [dict(r) for r in rows]}
+
+
+@app.post("/api/dealer-inquiries/{code}/status")
+async def update_dealer_inquiry_status(code: str, request: Request):
+    body = await request.json()
+    if not verify_admin_passcode(body.get("admin_passcode")):
+        return JSONResponse(status_code=401, content={"success": False, "error": "Unauthorized: Invalid Admin Passcode."})
+    status_val = body.get("status")
+    if status_val not in ["NEW", "REPLIED", "ARCHIVED"]:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Invalid status."})
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE dealer_inquiries SET status = ? WHERE inquiry_code = ? OR id = ?", (status_val, code, code))
+    conn.commit()
+    cur.execute("SELECT * FROM dealer_inquiries WHERE inquiry_code = ? OR id = ?", (code, code))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Inquiry not found."})
+    return {"success": True, "inquiry": dict(row)}
+
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=PORT, reload=False, app_dir=str(BASE_DIR))
