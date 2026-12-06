@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { BMW_VEHICLES } from '../data/vehiclesData';
 import { FLAGSHIP_DEALERS } from '../data/dealersData';
 
@@ -43,58 +43,88 @@ function mapDbDealerToDealer(row) {
   };
 }
 
+// Shared singleton cache so multiple components don't fire duplicate network fetches
+let cachedVehicles = BMW_VEHICLES;
+let cachedDealers = FLAGSHIP_DEALERS;
+let vehiclesPromise = null;
+let dealersPromise = null;
+
+async function fetchVehiclesOnce(force = false) {
+  if (!force && vehiclesPromise) return vehiclesPromise;
+  vehiclesPromise = fetch('/api/cars')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((json) => {
+      if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        cachedVehicles = json.data.map(mapDbCarToVehicle);
+      }
+      return cachedVehicles;
+    })
+    .catch(() => cachedVehicles);
+  return vehiclesPromise;
+}
+
+async function fetchDealersOnce(force = false) {
+  if (!force && dealersPromise) return dealersPromise;
+  dealersPromise = fetch('/api/dealers')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((json) => {
+      if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        cachedDealers = json.data.map(mapDbDealerToDealer);
+      }
+      return cachedDealers;
+    })
+    .catch(() => cachedDealers);
+  return dealersPromise;
+}
+
 export function notifyCmsUpdated() {
+  vehiclesPromise = null;
+  dealersPromise = null;
   window.dispatchEvent(new CustomEvent('bmw-cms-updated'));
 }
 
 export function useLiveVehicles() {
-  const [vehicles, setVehicles] = useState(BMW_VEHICLES);
-
-  const fetchVehicles = useCallback(async () => {
-    try {
-      const res = await fetch('/api/cars');
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        setVehicles(json.data.map(mapDbCarToVehicle));
-      }
-    } catch {
-      // Fallback gracefully to static BMW_VEHICLES if backend is offline
-    }
-  }, []);
+  const [vehicles, setVehicles] = useState(cachedVehicles);
 
   useEffect(() => {
-    fetchVehicles();
-    const handler = () => fetchVehicles();
+    let active = true;
+    fetchVehiclesOnce().then((list) => {
+      if (active) setVehicles(list);
+    });
+    const handler = () => {
+      fetchVehiclesOnce(true).then((list) => {
+        if (active) setVehicles(list);
+      });
+    };
     window.addEventListener('bmw-cms-updated', handler);
-    return () => window.removeEventListener('bmw-cms-updated', handler);
-  }, [fetchVehicles]);
+    return () => {
+      active = false;
+      window.removeEventListener('bmw-cms-updated', handler);
+    };
+  }, []);
 
   return vehicles;
 }
 
 export function useLiveDealers() {
-  const [dealers, setDealers] = useState(FLAGSHIP_DEALERS);
-
-  const fetchDealers = useCallback(async () => {
-    try {
-      const res = await fetch('/api/dealers');
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        setDealers(json.data.map(mapDbDealerToDealer));
-      }
-    } catch {
-      // Fallback gracefully to static FLAGSHIP_DEALERS if backend is offline
-    }
-  }, []);
+  const [dealers, setDealers] = useState(cachedDealers);
 
   useEffect(() => {
-    fetchDealers();
-    const handler = () => fetchDealers();
+    let active = true;
+    fetchDealersOnce().then((list) => {
+      if (active) setDealers(list);
+    });
+    const handler = () => {
+      fetchDealersOnce(true).then((list) => {
+        if (active) setDealers(list);
+      });
+    };
     window.addEventListener('bmw-cms-updated', handler);
-    return () => window.removeEventListener('bmw-cms-updated', handler);
-  }, [fetchDealers]);
+    return () => {
+      active = false;
+      window.removeEventListener('bmw-cms-updated', handler);
+    };
+  }, []);
 
   return dealers;
 }

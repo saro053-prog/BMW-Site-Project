@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import SmoothScroll from './components/common/SmoothScroll';
 import LuxuryPreloader from './components/common/LuxuryPreloader';
 import { ComparisonProvider } from './context/ComparisonContext';
+import { initAnalyticsTracker } from './utils/analyticsTracker';
 
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
@@ -33,6 +34,7 @@ export default function App() {
   const [adminPasscode, setAdminPasscode] = useState('');
 
   useEffect(() => {
+    const cleanupAnalytics = initAnalyticsTracker();
     const handleKeyDown = (e) => {
       if ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') || (e.altKey && e.key.toLowerCase() === 'a')) {
         e.preventDefault();
@@ -40,7 +42,10 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      cleanupAnalytics();
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleOpenTestDrive = (vehicle = null, dealer = null, spec = null) => {

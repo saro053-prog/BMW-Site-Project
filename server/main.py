@@ -217,6 +217,36 @@ def init_database():
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_py_inq_status ON dealer_inquiries(status);")
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS user_analytics_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            section_id TEXT,
+            element_label TEXT,
+            scroll_depth INTEGER DEFAULT 0,
+            duration_sec INTEGER DEFAULT 0,
+            metadata_json TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_py_ana_session ON user_analytics_events(session_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_py_ana_type ON user_analytics_events(event_type);")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS visitor_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            visit_token TEXT UNIQUE NOT NULL,
+            entered_at TEXT NOT NULL,
+            exited_at TEXT,
+            duration_sec INTEGER DEFAULT 0,
+            exit_section TEXT DEFAULT 'Currently Browsing',
+            status TEXT DEFAULT 'ACTIVE',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_py_vis_token ON visitor_logs(visit_token);")
+
     conn.commit()
     conn.close()
     print("[PYTHON DATABASE] Schema verified and all tables confirmed.")
@@ -368,7 +398,7 @@ def get_cars(
             query += " AND is_electric = 1"
         elif category == "BMW M Models":
             query += " AND is_m = 1"
-        else:
+        else:     
             query += " AND category = ?"
             params.append(category)
 
@@ -1301,6 +1331,119 @@ async def update_dealer_inquiry_status(code: str, request: Request):
     if not row:
         return JSONResponse(status_code=404, content={"success": False, "error": "Inquiry not found."})
     return {"success": True, "inquiry": dict(row)}
+
+
+# ==============================================================================
+# ZERO-LAG VISITOR ENTRY & EXIT TRACKING (WHEN ENTERED, WHEN EXITED, EXIT SECTION)
+# ==============================================================================
+
+@app.post("/api/analytics/visit", status_code=201)
+async def record_visit_start(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    visit_token = (body.get("visit_token") or f"v_{int(time.time() * 1000)}").strip()[:80]
+    entered_at = (body.get("entered_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")).strip()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT OR IGNORE INTO visitor_logs (visit_token, entered_at, status)
+        VALUES (?, ?, 'ACTIVE')
+    """, (visit_token, entered_at))
+    conn.commit()
+    conn.close()
+    return {"success": True, "visit_token": visit_token}
+
+
+@app.post("/api/analytics/visit-exit", status_code=200)
+async def record_visit_exit(request: Request):
+    try:
+        raw_body = await request.body()
+        body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except Exception:
+        body = {}
+
+    visit_token = (body.get("visit_token") or "").strip()[:80]
+    exited_at = (body.get("exited_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")).strip()
+    duration_sec = max(1, int(body.get("duration_sec") or 1))
+    exit_section = (body.get("exit_section") or "Hero Section").strip()[:80]
+    entered_at = (body.get("entered_at") or exited_at).strip()
+
+    if not visit_token:
+        return {"success": False}
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM visitor_logs WHERE visit_token = ?", (visit_token,))
+    existing = cur.fetchone()
+    if existing:
+        cur.execute("""
+            UPDATE visitor_logs
+            SET exited_at = ?, duration_sec = ?, exit_section = ?, status = 'EXITED'
+            WHERE visit_token = ?
+        """, (exited_at, duration_sec, exit_section, visit_token))
+    else:
+        cur.execute("""
+            INSERT INTO visitor_logs (visit_token, entered_at, exited_at, duration_sec, exit_section, status)
+            VALUES (?, ?, ?, ?, ?, 'EXITED')
+        """, (visit_token, entered_at, exited_at, duration_sec, exit_section))
+    conn.commit()
+    conn.close()
+    return {"success": True}
+
+
+@app.post("/api/analytics/event", status_code=201)
+async def record_analytics_event(request: Request):
+    return {"success": True}
+
+
+@app.get("/api/analytics/summary")
+def get_analytics_summary():
+    conn = get_db()
+    cur = conn.cursor()
+
+    total_visits = cur.execute("SELECT COUNT(*) FROM visitor_logs").fetchone()[0]
+    active_now = cur.execute("SELECT COUNT(*) FROM visitor_logs WHERE status = 'ACTIVE'").fetchone()[0]
+    exited_count = cur.execute("SELECT COUNT(*) FROM visitor_logs WHERE status = 'EXITED'").fetchone()[0]
+
+    avg_row = cur.execute("""
+        SELECT AVG(duration_sec) as avg_dur FROM visitor_logs WHERE status = 'EXITED' AND duration_sec > 0
+    """).fetchone()
+    avg_duration_sec = round(avg_row["avg_dur"] or 0, 1) if avg_row else 0
+
+    exit_rows = cur.execute("""
+        SELECT exit_section, COUNT(*) as exits
+        FROM visitor_logs
+        WHERE status = 'EXITED' AND exit_section IS NOT NULL
+        GROUP BY exit_section
+        ORDER BY exits DESC
+        LIMIT 10
+    """).fetchall()
+    exit_sections = [{"section": r["exit_section"], "exits": r["exits"]} for r in exit_rows]
+
+    recent_rows = cur.execute("""
+        SELECT id, entered_at, exited_at, duration_sec, exit_section, status
+        FROM visitor_logs
+        ORDER BY id DESC
+        LIMIT 50
+    """).fetchall()
+    visitor_logs = [dict(r) for r in recent_rows]
+
+    conn.close()
+    return {
+        "success": True,
+        "summary": {
+            "total_visits": total_visits,
+            "active_now": active_now,
+            "exited_count": exited_count,
+            "avg_duration_sec": avg_duration_sec,
+            "exit_sections": exit_sections,
+            "visitor_logs": visitor_logs,
+        }
+    }
 
 
 if __name__ == "__main__":

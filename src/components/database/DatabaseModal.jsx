@@ -21,6 +21,7 @@ import {
   Trash2,
   Upload,
   MessageSquare,
+  BarChart3,
 } from 'lucide-react';
 import { sound } from '../../utils/soundEngine';
 import { notifyCmsUpdated } from '../../hooks/useLiveCatalogData';
@@ -31,6 +32,7 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
   const [exactSpecs, setExactSpecs] = useState([]);
   const [cars, setCars] = useState([]);
   const [inquiries, setInquiries] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
   const [configurations, setConfigurations] = useState([]);
   const [subscribers, setSubscribers] = useState([]);
   const [dealers, setDealers] = useState([]);
@@ -63,7 +65,7 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      const [healthRes, bookingsRes, exactSpecsRes, configsRes, subsRes, dealersRes, carsRes, inquiriesRes] = await Promise.all([
+      const [healthRes, bookingsRes, exactSpecsRes, configsRes, subsRes, dealersRes, carsRes, inquiriesRes, analyticsRes] = await Promise.all([
         fetch('/api/health'),
         fetch('/api/bookings'),
         fetch('/api/exact-spec-reservations'),
@@ -72,6 +74,7 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
         fetch('/api/dealers'),
         fetch('/api/cars'),
         fetch('/api/dealer-inquiries'),
+        fetch('/api/analytics/summary'),
       ]);
 
       if (healthRes.ok) {
@@ -106,6 +109,10 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
         const d = await inquiriesRes.json();
         setInquiries(d.data || []);
       }
+      if (analyticsRes.ok) {
+        const d = await analyticsRes.json();
+        setAnalytics(d.summary || null);
+      }
     } catch (err) {
       console.error('Error fetching database telemetry:', err);
     } finally {
@@ -131,7 +138,8 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
         fetch('/api/dealers').then((r) => (r.ok ? r.json() : null)),
         fetch('/api/cars').then((r) => (r.ok ? r.json() : null)),
         fetch('/api/dealer-inquiries').then((r) => (r.ok ? r.json() : null)),
-      ]).then(([healthData, bookingsData, exactSpecsData, configsData, subsData, dealersData, carsData, inquiriesData]) => {
+        fetch('/api/analytics/summary').then((r) => (r.ok ? r.json() : null)),
+      ]).then(([healthData, bookingsData, exactSpecsData, configsData, subsData, dealersData, carsData, inquiriesData, analyticsData]) => {
         if (!ignore) {
           if (healthData?.metrics) setMetrics(healthData.metrics);
           if (bookingsData?.data) setBookings(bookingsData.data);
@@ -141,6 +149,7 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
           if (dealersData?.data) setDealers(dealersData.data);
           if (carsData?.data) setCars(carsData.data);
           if (inquiriesData?.data) setInquiries(inquiriesData.data);
+          if (analyticsData?.summary) setAnalytics(analyticsData.summary);
         }
       }).catch((err) => {
         console.error('Error loading database tables:', err);
@@ -651,6 +660,22 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
             >
               <MessageSquare className="w-3.5 h-3.5" />
               <span>AREA MESSAGES ({inquiries.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setActiveTab('analytics');
+              }}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center space-x-2 ${
+                activeTab === 'analytics'
+                  ? 'bg-purple-500 text-white font-semibold shadow-md'
+                  : 'bg-white/5 text-zinc-400 hover:text-white border border-white/10'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>VISITOR ENTRY / EXIT ({analytics?.total_visits || 0})</span>
             </button>
           </div>
 
@@ -1495,6 +1520,102 @@ export default function DatabaseModal({ isOpen, onClose, adminPasscode = 'admin1
                       </div>
                     </div>
                   ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'analytics' && (
+            <div className="space-y-6">
+              <div>
+                <h4 className="text-base font-medium text-white">Visitor Entry, Exit & Section Drop-Off Log</h4>
+                <p className="text-xs text-zinc-400">
+                  Exact timestamp when each visitor entered the website, when they exited, total time spent, and which section they left from.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-400/30">
+                  <span className="text-[10px] font-mono text-purple-300 uppercase block">TOTAL VISITS</span>
+                  <span className="text-2xl font-light text-white mt-1 block">{analytics?.total_visits || 0}</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/30">
+                  <span className="text-[10px] font-mono text-emerald-300 uppercase block">ACTIVE ON SITE NOW</span>
+                  <span className="text-2xl font-light text-white mt-1 block">{analytics?.active_now || 0}</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/30">
+                  <span className="text-[10px] font-mono text-rose-300 uppercase block">EXITED VISITS</span>
+                  <span className="text-2xl font-light text-white mt-1 block">{analytics?.exited_count || 0}</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30">
+                  <span className="text-[10px] font-mono text-sky-300 uppercase block">AVG TIME SPENT</span>
+                  <span className="text-2xl font-light text-white mt-1 block">{analytics?.avg_duration_sec || 0}s</span>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <h5 className="text-xs font-mono uppercase tracking-wider text-rose-400">
+                  EXIT SECTION BREAKDOWN (WHICH SECTION USERS LEAVE FROM)
+                </h5>
+                {(analytics?.exit_sections || []).length === 0 ? (
+                  <p className="text-xs text-zinc-500">No exits recorded yet. Once a visitor closes or switches away from the site tab, their exact exit section appears here.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {analytics.exit_sections.map((item) => (
+                      <div key={item.section} className="flex items-center justify-between text-xs p-3 rounded-xl bg-black/40 border border-white/5">
+                        <span className="text-white font-medium truncate pr-2">{item.section}</span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono text-[11px] shrink-0">
+                          {item.exits} exits
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-white/10 overflow-hidden bg-black/40 shadow-xl">
+                <div className="px-4 py-3 border-b border-white/10 bg-white/5 text-xs font-mono uppercase text-zinc-300">
+                  Exact Visitor Entry & Exit History
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 bg-white/5 text-[11px] font-mono text-zinc-400 uppercase">
+                        <th className="p-3">Visit #</th>
+                        <th className="p-3">Entered Site At</th>
+                        <th className="p-3">Exited Site At</th>
+                        <th className="p-3">Time Spent</th>
+                        <th className="p-3">Exit Section</th>
+                        <th className="p-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {(analytics?.visitor_logs || []).length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="p-6 text-center text-zinc-400">No visitor logs recorded yet.</td>
+                        </tr>
+                      ) : (
+                        analytics.visitor_logs.map((v) => (
+                          <tr key={v.id} className="hover:bg-white/5">
+                            <td className="p-3 font-mono text-zinc-400">#{v.id}</td>
+                            <td className="p-3 font-mono text-emerald-300">{v.entered_at}</td>
+                            <td className="p-3 font-mono text-rose-300">{v.exited_at || '—'}</td>
+                            <td className="p-3 font-mono text-white">{v.duration_sec > 0 ? `${v.duration_sec}s` : 'Active'}</td>
+                            <td className="p-3 text-sky-300 font-medium">{v.exit_section}</td>
+                            <td className="p-3 font-mono">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] border ${
+                                v.status === 'ACTIVE'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30'
+                                  : 'bg-zinc-500/15 text-zinc-300 border-zinc-400/30'
+                              }`}>
+                                {v.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
