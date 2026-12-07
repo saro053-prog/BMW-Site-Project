@@ -1,98 +1,90 @@
 # BMW Next-Generation Digital Automotive Platform
-### 100% Standalone • Zero External Dependencies • Production-Ready
+
+A full-stack luxury automotive showcase and concierge platform built with **React 19 + Vite + Tailwind CSS v4 + Three.js** on the frontend, **Python FastAPI** on the backend, and **SQLite (WAL Mode)** for persistent storage.
 
 ---
 
-## 🏛️ Project Architecture
+## Key Features
+
+- **Cinematic 3D & Video Hero:** Interactive Three.js WebGL car canvas paired with a 6-scene BMW M-Performance video showcase.
+- **8-Scene Engineering Story & Specifications:** Interactive coordinate hotspots (`EngineeringStory`) and technical telemetry tabs (`Powertrain`, `Aerodynamics`, `Chassis`, `Cockpit`).
+- **BMW M Power Track & Theater Mode:** 720p HD upright track reel with single-stream audio Cinema Theater modal.
+- **Interactive Range Center (BMW i):** Real-time WLTP driving range predictor calculating aerodynamic speed, ambient temperature, and A/C load penalties.
+- **360° Bespoke Studio & Exact Spec Reservations:** Customize exterior paint, forged wheels, and M Carbon packages and submit directly to SQLite (`exact_spec_reservations`).
+- **34-Vehicle Catalogue & Test Drive Concierge:** Search, filter, compare vehicles, and book slot-validated Test Drives (`test_drive_bookings`).
+- **Experience Ateliers & Direct Area Email Messaging:** Locate dealerships (Madurai, Chennai, Coimbatore, Munich, London, Paris) and send inquiries directly to each area's concierge email (`dealer_inquiries`).
+- **No-Code Admin CMS & Visitor Entry/Exit Analytics (`Ctrl + Shift + A`):**
+  - Passcode-protected Staff Console (`admin123`) to approve/reject bookings, add/edit/delete vehicles, adjust prices, upload car/showroom photos directly (`public/images/uploads/`), reply to area messages, and inspect zero-lag visitor entry/exit logs (`visitor_logs`).
+
+---
+
+## Project Structure
 
 ```text
 BMW Site Project/
-├── src/                                  # Frontend React 19 source code
+├── public/
+│   ├── images/                   # Vehicle photos, dealership architecture & admin uploads
+│   └── videos/                   # Hero reels & 720p HD M-Power track videos
+├── src/
 │   ├── components/
-│   │   ├── catalogue/                    # Fleet browser & vehicle modal
-│   │   ├── common/                       # BMW Bavarian emblem, image & smooth scroll
-│   │   ├── comparison/                   # Side-by-side vehicle comparison engine
-│   │   ├── concierge/                    # Dealer locator & test drive booking modal
-│   │   ├── configurator/                 # 360 Interactive Bespoke Design Studio
-│   │   ├── database/                     # Staff Portal gatekeeper & SQLite DB console
-│   │   ├── gallery/                      # High-resolution media showcase
-│   │   ├── hero/                         # Dual-buffer 6-scene 1080p video crossfader
-│   │   ├── layout/                       # Sticky luxury navbar & footer with Munich clock
-│   │   ├── showcases/                    # M Performance & BMW i Electric showcases
-│   │   └── storytelling/                 # Engineering story & interactive telemetry
-│   ├── context/                          # ComparisonContext & custom hooks
-│   ├── data/                             # Verified fleet data, dealers (Madurai HQ), gallery
-│   └── utils/                            # Web Audio API exhaust procedural sound engine
-├── server/                               # Backend REST API Server
-│   ├── db.js                             # Persistent SQLite connection & auto-migrations
-│   ├── server.js                         # Native HTTP server & REST endpoints
-│   ├── view_db.js                        # CLI tool to inspect SQLite database
-│   └── data/
-│       └── bmw_luxury.sqlite             # ACID persistent SQLite database
-├── public/                               # Static assets (1080p videos, posters, textures)
-│   ├── images/                           # Vehicle and studio hero photography
-│   ├── textures/                         # Earth 3D mapping textures
-│   └── videos/                           # Cinematic automotive MP4 clips
-├── .env                                  # Local self-contained environment configuration
-├── .env.example                          # Configuration template
-├── package.json                          # Dependencies & NPM/Bun scripts
-├── vite.config.js                        # Vite bundler & reverse proxy configuration
-├── START_BMW_PROJECT.bat                 # 1-Click Windows desktop launcher
-├── start_standalone.js                   # Unified runner for Frontend + Backend
-├── BMW_Project_Master_Submission_Guide.html # Full architectural & interview documentation
-└── BMW_Project_Master_Submission_Guide.pdf  # Print-ready Master Guide PDF (1.35 MB)
+│   │   ├── catalogue/            # 34-vehicle fleet browser, cards & detail modals
+│   │   ├── common/               # Preloader, ErrorBoundary, SmoothScroll (Lenis), Emblem
+│   │   ├── comparison/           # Side-by-side vehicle comparison modal
+│   │   ├── concierge/            # TestDriveModal & DealerLocator (Area Email Messaging)
+│   │   ├── configurator/         # 360° InteractiveStudio & ExactSpecModal
+│   │   ├── database/             # AdminLoginModal & DatabaseModal (No-Code CMS)
+│   │   ├── gallery/              # Cinematic video & photo gallery
+│   │   ├── hero/                 # HeroCinematic3D & BmwCar3D (Three.js WebGL)
+│   │   ├── layout/               # Navbar & Footer
+│   │   ├── showcases/            # MPerformanceShowcase & ElectricMobilityShowcase
+│   │   └── storytelling/         # EngineeringStory & VehicleSpecificationsShowcase
+│   ├── context/                  # ComparisonContext
+│   ├── data/                     # Seed data (vehiclesData, dealersData, engineeringScenes)
+│   ├── hooks/                    # useLiveCatalogData (cached live SQLite sync)
+│   └── utils/                    # soundEngine (Web Audio API) & analyticsTracker
+├── server/
+│   ├── main.py                   # Primary Python FastAPI REST server (Port 3001)
+│   ├── server.js & db.js         # Optional Node/Bun fallback backend
+│   └── data/bmw_luxury.sqlite    # Persistent SQLite database (WAL mode)
+├── requirements.txt              # Python dependencies (FastAPI, Uvicorn, python-multipart)
+├── package.json                  # Frontend dependencies & scripts
+├── vite.config.js                # Vite bundler & /api reverse proxy (Port 5173 -> 3001)
+└── start_standalone.js           # Unified launcher for Python Backend + React Frontend
 ```
 
 ---
 
-## 🚀 Quick Start (Running the Standalone Project)
+## How to Clone & Run Locally
 
-### Option 1: 1-Click Launch (Windows)
-Double-click `START_BMW_PROJECT.bat` in this folder. It automatically starts both the backend and frontend.
+### Prerequisites
+- **Node.js** (v18+) or **Bun**
+- **Python 3.10+**
 
-### Option 2: Command Line (Bun or Node.js)
+### 1. Clone the Repository
 ```bash
-# Start both Backend API and Frontend Dev Server together:
-bun run start
-# OR with npm:
-npm start
-
-# Access the site in your browser:
-# Frontend UI: http://localhost:5173
-# Backend API: http://localhost:3001/api/health
+git clone https://github.com/saro053-prog/BMW-Site-Project.git
+cd BMW-Site-Project
 ```
 
-### Option 3: Running Separately
+### 2. Install Frontend & Backend Dependencies
 ```bash
-# Terminal 1 - Start Backend API Server:
-bun run server
+# Install JavaScript / React dependencies
+npm install
+# (or: bun install)
 
-# Terminal 2 - Start Frontend Dev Server:
-bun run dev
+# Install Python FastAPI dependencies
+pip install -r requirements.txt
 ```
 
----
-
-## 🔒 100% Independence & Self-Contained Design
-
-* **Zero External Dependencies:** No external cloud databases, no remote API connections, no Docker, no external services required.
-* **Persistent SQLite Database:** Fully encapsulated inside `server/data/bmw_luxury.sqlite`.
-* **Isolated Networking:** The frontend reverse-proxies `/api` strictly to its own local backend at `http://127.0.0.1:3001`.
-* **Zero Cross-Talk:** Running other projects on localhost will never conflict or cross-talk with this project.
-* **Fully Portable:** Simply copy this entire `BMW Site Project` folder to any other laptop or PC, run `bun install` (or `npm install`), and it will work out of the box!
-
----
-
-## 📊 Database CLI Inspection
-
-You can inspect the entire SQLite database directly in your terminal at any time:
+### 3. Run the Full-Stack Application (Single Command)
 ```bash
-bun run view-db
-# or
-node server/view_db.js
+node start_standalone.js
+# (or: bun run start)
 ```
+This automatically frees ports `3001` & `5173`, starts the **Python FastAPI Backend** (`http://localhost:3001`), starts the **React + Vite Frontend** (`http://localhost:5173`), and opens the website in your browser.
 
-### Staff Portal Passcode
-To open the protected administration modal on the website:
-* Click the discreet **Lock icon** ("Staff Portal") in the footer, or press `Ctrl + Shift + A`.
-* Passcode: `admin123`
+### 4. Access Points
+- **Website UI:** `http://localhost:5173/`
+- **Backend Health Check:** `http://localhost:3001/api/health`
+- **FastAPI Interactive Swagger Docs:** `http://localhost:3001/docs`
+- **Staff Admin CMS Portal:** Press `Ctrl + Shift + A` (or click Staff Portal in footer) — Passcode: `admin123`
