@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python cache & SQLite temp journals
+__pycache__/
+*.pyc
+*.sqlite-shm
+*.sqlite-wal
+
+# Docs / Exports
+*.pdf
+*.docx
